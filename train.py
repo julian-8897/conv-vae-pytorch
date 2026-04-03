@@ -34,6 +34,8 @@ def main(config):
     device, device_ids = prepare_device(config['n_gpu'])
     model = model.to(device)
     if len(device_ids) > 1:
+        # NOTE: torch.nn.DistributedDataParallel is preferred for multi-GPU training.
+        # DataParallel is kept here for simplicity on single-machine setups.
         model = torch.nn.DataParallel(model, device_ids=device_ids)
 
     # get function handles of loss and metrics
@@ -50,7 +52,7 @@ def main(config):
                       config=config,
                       device=device,
                       data_loader=data_loader,
-                      valid_data_loader=None,
+                      valid_data_loader=valid_data_loader,
                       lr_scheduler=lr_scheduler)
 
     trainer.train()

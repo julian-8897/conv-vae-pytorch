@@ -7,38 +7,24 @@ import model.loss as module_loss
 import model.metric as module_metric
 import model.model as module_arch
 from parse_config import ConfigParser
-from torch.nn import functional as F
 import torchvision.utils as vutils
 from torchvision import transforms
-from torch.autograd import Variable
 import os
 import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1 import ImageGrid
 
-#Fixes PosixPath Error
-import pathlib
-
-temp = pathlib.PosixPath
-pathlib.PosixPath = pathlib.WindowsPath
-
 def latent_traversal(model, samples, n_changes=5, val_range=(-1, 1)):
-    """ This function perform latent traversal on a VAE latent space
-    model_path: str
-        The absolute path of the model to load
-    fname: str
-        The filename to use for saving the latent traversal
-    samples:
-        The list of data examples to provide as input of the model
-    n_changes: int
-        The number of changes to perform on one latent dimension
-    val_range: tuple
-        The range of values that can be set for one latent dimension
+    """ This function perform latent traversal on a VAE latent space.
+
+    Args:
+        model: The VAE model.
+        samples: The list of data examples to provide as input of the model.
+        n_changes: The number of changes to perform on one latent dimension.
+        val_range: The range of values that can be set for one latent dimension.
     """
-    # TODO: change the next two lines to retrieve the output of your encoder with pytorch
-    # m = tf.keras.models.load_model(model_path)
+    device = next(model.parameters()).device
     z_base = model.encode(samples)[-1]
     z_base = z_base.cpu()
-    # END TODO
     r, c = n_changes, z_base.shape[1]
     vals = np.linspace(*val_range, r)
     shape = samples[0].shape
@@ -47,9 +33,8 @@ def latent_traversal(model, samples, n_changes=5, val_range=(-1, 1)):
         for i in range(c):
             z_iter = np.tile(z, [r, 1])
             z_iter[:, i] = vals
-            z_iter = torch.from_numpy(z_iter)
-            z_iter = z_iter.to(device)
-            imgs[r * i:(r * i) + r] = F.sigmoid(model.decode(z_iter)[-1])
+            z_iter = torch.from_numpy(z_iter).to(device)
+            imgs[r * i:(r * i) + r] = torch.sigmoid(model.decode(z_iter)).cpu().detach().numpy()
         plot_traversal(imgs, r, c, shape[-1] == 1, show=True)
         # save_figure(fname, tight=False)
 
@@ -61,7 +46,7 @@ def plot_traversal(imgs, r, c, greyscale, show=False):
     for i, (ax, im) in enumerate(zip(grid, imgs)):
         ax.set_axis_off()
         if i % r == 0:
-            ax.set_title("z{}".format(i // r), fontdict={'fontsize': 25})
+            ax.set_title(f"z{i // r}", fontdict={'fontsize': 25})
         if greyscale is True:
             ax.imshow(im, cmap="gray")
         else:
@@ -111,7 +96,7 @@ def main(config):
     loss_fn = getattr(module_loss, config['loss'])
     # metric_fns = [getattr(module_metric, met) for met in config['metrics']]
 
-    logger.info('Loading checkpoint: {} ...'.format(config.resume))
+    logger.info(f'Loading checkpoint: {config.resume} ...')
     # checkpoint = torch.load(config.resume)
 
     # loading on CPU-only machine
@@ -164,7 +149,7 @@ def main(config):
                 f"{logger.name}.png"),
                 normalize=True,
                 nrow=6)
-        except Warning:
+        except Exception:
             pass
 
         # linear interpolation two chosen images

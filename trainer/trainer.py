@@ -27,16 +27,10 @@ class Trainer(BaseTrainer):
         self.do_validation = self.valid_data_loader is not None
         self.lr_scheduler = lr_scheduler
         self.log_step = int(np.sqrt(data_loader.batch_size))
+        self.scaler = torch.amp.GradScaler(self.device.type, enabled=self.device.type == "cuda")
 
-        # self.train_metrics = MetricTracker(
-        #     'loss', *[m.__name__ for m in self.metric_ftns], writer=self.writer)
-        # self.valid_metrics = MetricTracker(
-        #     'loss', *[m.__name__ for m in self.metric_ftns], writer=self.writer)
-
-        self.train_metrics = MetricTracker(
-            'loss', writer=self.writer)
-        self.valid_metrics = MetricTracker(
-            'loss', writer=self.writer)
+        self.train_metrics = MetricTracker('loss', writer=self.writer)
+        self.valid_metrics = MetricTracker('loss', writer=self.writer)
 
     def _train_epoch(self, epoch):
         """
@@ -51,24 +45,21 @@ class Trainer(BaseTrainer):
             data, target = data.to(self.device), target.to(self.device)
 
             self.optimizer.zero_grad()
-            output, mu, logvar = self.model(data)
-            loss = self.criterion(output, data, mu, logvar)
-            loss.backward()
-
-            # optional gradient clipping
-            # torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=2.0, norm_type=2)
-
-            self.optimizer.step()
+            with torch.amp.autocast(self.device.type, enabled=self.device.type == "cuda"):
+                output, mu, logvar = self.model(data)
+                loss = self.criterion(output, data, mu, logvar)
+            self.scaler.scale(loss).backward()
+            self.scaler.unscale_(self.optimizer)
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
+            self.scaler.step(self.optimizer)
+            self.scaler.update()
             self.writer.set_step((epoch - 1) * self.len_epoch + batch_idx)
             self.train_metrics.update('loss', loss.item())
             # for met in self.metric_ftns:
             #     self.train_metrics.update(met.__name__, met(output, target))
 
             if batch_idx % self.log_step == 0:
-                self.logger.debug('Train Epoch: {} {} Loss: {:.6f}'.format(
-                    epoch,
-                    self._progress(batch_idx),
-                    loss.item()))
+                self.logger.debug(f'Train Epoch: {epoch} {self._progress(batch_idx)} Loss: {loss.item():.6f}')
                 self.writer.add_image('input', make_grid(
                     data.cpu(), nrow=8, normalize=True))
 
@@ -114,11 +105,10 @@ class Trainer(BaseTrainer):
         return self.valid_metrics.result()
 
     def _progress(self, batch_idx):
-        base = '[{}/{} ({:.0f}%)]'
         if hasattr(self.data_loader, 'n_samples'):
             current = batch_idx * self.data_loader.batch_size
             total = self.data_loader.n_samples
         else:
             current = batch_idx
             total = self.len_epoch
-        return base.format(current, total, 100.0 * current / total)
+        return f'[{current}/{total} ({100.0 * current / total:.0f}%)]'

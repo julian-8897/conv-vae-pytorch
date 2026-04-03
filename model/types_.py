@@ -1,4 +1,4 @@
-from typing import List, Callable, Union, Any, TypeVar, Tuple
-# from torch import tensor as Tensor
+from typing import List
+from torch import Tensor
 
-Tensor = TypeVar('torch.tensor')
+__all__ = ["List", "Tensor"]
